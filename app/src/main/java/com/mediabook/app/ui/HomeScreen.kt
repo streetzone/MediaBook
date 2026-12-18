@@ -3,8 +3,11 @@ package com.mediabook.app.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,19 +31,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,12 +71,8 @@ import coil.compose.AsyncImage
 import com.mediabook.app.R
 import com.mediabook.app.data.MediaLinkEntity
 import com.mediabook.app.data.MediaType
+import com.mediabook.app.data.SortMode
 import com.mediabook.app.ui.theme.AccentBlue
-import com.mediabook.app.ui.theme.BgDark
-import com.mediabook.app.ui.theme.SurfaceDark
-import com.mediabook.app.ui.theme.SurfaceElevated
-import com.mediabook.app.ui.theme.TextPrimary
-import com.mediabook.app.ui.theme.TextSecondary
 
 @Composable
 fun HomeScreen(
@@ -77,106 +81,180 @@ fun HomeScreen(
     onOpenImage: (MediaLinkEntity) -> Unit,
     onOpenPdf: (MediaLinkEntity) -> Unit,
     onOpenWeb: (MediaLinkEntity) -> Unit,
-    onExportClick: () -> Unit,
-    onImportClick: () -> Unit
+    onOpenSettings: () -> Unit,
+    onRequestVaultOpen: () -> Unit
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val items by viewModel.filteredItems.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
+    val showVaultOnly by viewModel.showVaultOnly.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isCompactGrid by viewModel.isCompactGrid.collectAsState()
+    val sortMode by viewModel.sortMode.collectAsState()
     val activeAudio by viewModel.activeAudioItem.collectAsState()
+    val duplicate by viewModel.duplicateCandidate.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
-    var prefillUrl by remember { mutableStateOf("") }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<MediaLinkEntity?>(null) }
     var itemToDelete by remember { mutableStateOf<MediaLinkEntity?>(null) }
+    val selectedIds = remember { mutableStateListOf<Long>() }
+    val selectionActive = selectedIds.isNotEmpty()
 
-    // 2 columns in portrait (default), 5 columns in landscape OR when compact toggle is ON
     val columns = if (config.orientation == Configuration.ORIENTATION_LANDSCAPE || isCompactGrid) 5 else 2
 
-    val clipboardUrl = remember(showAddDialog) {
+    val clipboardUrl = remember(showAddDialog, items.size) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
         if (txt != null && (txt.contains("http://") || txt.contains("https://"))) txt else null
     }
 
+    fun openItem(item: MediaLinkEntity) {
+        when (item.mediaType()) {
+            MediaType.VIDEO -> {
+                val videos = items.filter { it.mediaType() == MediaType.VIDEO }
+                val idx = videos.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+                onOpenVideo(videos, idx)
+            }
+            MediaType.AUDIO -> viewModel.activeAudioItem.value = item
+            MediaType.IMAGE -> onOpenImage(item)
+            MediaType.PDF -> onOpenPdf(item)
+            MediaType.LINK -> onOpenWeb(item)
+        }
+    }
+
     Scaffold(
-        containerColor = BgDark,
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    prefillUrl = ""
-                    showAddDialog = true
-                },
-                containerColor = AccentBlue,
-                contentColor = Color.White,
-                shape = CircleShape
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_plus),
-                    contentDescription = "Add link"
-                )
+            if (!selectionActive) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = AccentBlue,
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(painter = painterResource(R.drawable.ic_plus), contentDescription = "Add link")
+                }
             }
         },
         bottomBar = {
             activeAudio?.let { audioItem ->
-                MiniAudioPlayer(
-                    item = audioItem,
-                    onClose = { viewModel.activeAudioItem.value = null }
-                )
+                MiniAudioPlayer(item = audioItem, onClose = { viewModel.activeAudioItem.value = null })
             }
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Top Bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            if (selectionActive) {
+                // Multi-select Bulk Action Bar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    IconButton(onClick = { selectedIds.clear() }) {
+                        Icon(painter = painterResource(R.drawable.ic_close), contentDescription = "Cancel", tint = MaterialTheme.colorScheme.onSurface)
+                    }
                     Text(
-                        text = "MediaBook",
-                        color = TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "${selectedIds.size} selected",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "${items.size} saved • ${if (columns == 5) "5-col grid" else "2-col grid"}",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
+                    IconButton(onClick = {
+                        viewModel.pinBulk(selectedIds.toList(), true)
+                        selectedIds.clear()
+                    }) {
+                        Icon(painter = painterResource(R.drawable.ic_pin), contentDescription = "Pin", tint = AccentBlue)
+                    }
+                    IconButton(onClick = {
+                        viewModel.moveVaultBulk(selectedIds.toList(), !showVaultOnly)
+                        selectedIds.clear()
+                    }) {
+                        Icon(painter = painterResource(R.drawable.ic_vault), contentDescription = "Vault", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = {
+                        viewModel.deleteBulk(selectedIds.toList())
+                        selectedIds.clear()
+                    }) {
+                        Icon(painter = painterResource(R.drawable.ic_delete), contentDescription = "Delete", tint = Color(0xFFEF4444))
+                    }
                 }
+            } else {
+                // Clean Professional Top Bar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (showVaultOnly) "Media Book Vault" else "Media Book",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${items.size} saved • ${if (columns == 5) "5-col" else "2-col"} • ${sortMode.label}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
 
-                // Grid 2 <-> 5 Toggle
-                IconButton(onClick = { viewModel.isCompactGrid.value = !isCompactGrid }) {
-                    Icon(
-                        painter = painterResource(if (isCompactGrid) R.drawable.ic_grid_2 else R.drawable.ic_grid_5),
-                        contentDescription = "Toggle 2/5 Grid",
-                        tint = TextPrimary
-                    )
-                }
+                    // Vault Toggle
+                    IconButton(onClick = {
+                        if (showVaultOnly) viewModel.showVaultOnly.value = false else onRequestVaultOpen()
+                    }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_vault),
+                            contentDescription = "Vault",
+                            tint = if (showVaultOnly) AccentBlue else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
 
-                IconButton(onClick = onExportClick) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_backup),
-                        contentDescription = "Backup JSON",
-                        tint = TextPrimary
-                    )
-                }
+                    // Sort Menu
+                    Box {
+                        IconButton(onClick = { showSortMenu = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sort),
+                                contentDescription = "Sort",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            SortMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(mode.label, fontWeight = if (sortMode == mode) FontWeight.Bold else FontWeight.Normal) },
+                                    onClick = {
+                                        viewModel.setSortMode(mode)
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
 
-                IconButton(onClick = onImportClick) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_restore),
-                        contentDescription = "Restore JSON",
-                        tint = TextPrimary
-                    )
+                    // 2 <-> 5 Grid Toggle
+                    IconButton(onClick = { viewModel.isCompactGrid.value = !isCompactGrid }) {
+                        Icon(
+                            painter = painterResource(if (isCompactGrid) R.drawable.ic_grid_2 else R.drawable.ic_grid_5),
+                            contentDescription = "Toggle 2/5 Grid",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    // Settings Icon
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                 }
             }
 
@@ -184,117 +262,79 @@ fun HomeScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { viewModel.searchQuery.value = it },
-                placeholder = { Text("Search title, note, format...", color = TextSecondary, fontSize = 14.sp) },
+                placeholder = { Text("Search title, domain, note...", fontSize = 14.sp) },
                 leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_search),
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(painter = painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(20.dp))
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             // Quick Clipboard Banner
-            if (clipboardUrl != null) {
+            if (clipboardUrl != null && !selectionActive) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceElevated)
-                        .clickable {
-                            viewModel.addLink(clipboardUrl)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { viewModel.addLink(clipboardUrl) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_link),
-                        contentDescription = null,
-                        tint = AccentBlue,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(painter = painterResource(R.drawable.ic_link), contentDescription = null, tint = AccentBlue, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Tap to save copied link",
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Text("Save copied link:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = clipboardUrl,
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Text(clipboardUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
 
             // Auto-Sort Category Tabs
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 FilterChip(
                     selected = selectedCategory == null,
                     onClick = { viewModel.selectedCategory.value = null },
                     label = { Text("All") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AccentBlue,
-                        selectedLabelColor = Color.White
-                    )
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentBlue, selectedLabelColor = Color.White)
                 )
                 MediaType.entries.forEach { cat ->
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { viewModel.selectedCategory.value = cat },
                         label = { Text(cat.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentBlue,
-                            selectedLabelColor = Color.White
-                        )
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentBlue, selectedLabelColor = Color.White)
                     )
                 }
             }
 
-            // Thumbnail Grid (2-col default / 5-col compact & landscape)
+            // Grid
             if (items.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_link),
+                            painter = painterResource(if (showVaultOnly) R.drawable.ic_vault else R.drawable.ic_link),
                             contentDescription = null,
-                            tint = TextSecondary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "No links yet",
-                            color = TextPrimary,
+                            text = if (showVaultOnly) "Vault is empty" else "No links yet",
+                            color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Share any link from Chrome or tap + to add MP4, MP3, JPG, PNG, PDF links.",
-                            color = TextSecondary,
+                            text = if (showVaultOnly) "Long-press any card to move it into Vault." else "Share any link from Chrome or tap + to add MP4, MP3, JPG, PNG, PDF links.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
                     }
@@ -308,23 +348,24 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(items, key = { _, it -> it.id }) { _, item ->
+                        val isSelected = selectedIds.contains(item.id)
                         MediaGridCard(
                             item = item,
                             compact = columns == 5,
+                            selected = isSelected,
                             onTap = {
-                                when (item.mediaType()) {
-                                    MediaType.VIDEO -> {
-                                        val videos = items.filter { it.mediaType() == MediaType.VIDEO }
-                                        val idx = videos.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
-                                        onOpenVideo(videos, idx)
-                                    }
-                                    MediaType.AUDIO -> viewModel.activeAudioItem.value = item
-                                    MediaType.IMAGE -> onOpenImage(item)
-                                    MediaType.PDF -> onOpenPdf(item)
-                                    MediaType.LINK -> onOpenWeb(item)
+                                if (selectionActive) {
+                                    if (isSelected) selectedIds.remove(item.id) else selectedIds.add(item.id)
+                                } else {
+                                    openItem(item)
                                 }
                             },
+                            onLongPress = {
+                                if (!isSelected) selectedIds.add(item.id)
+                            },
                             onTogglePin = { viewModel.togglePin(item) },
+                            onEdit = { editingItem = item },
+                            onRefresh = { viewModel.refreshMetadata(item) },
                             onDelete = { itemToDelete = item }
                         )
                     }
@@ -335,11 +376,38 @@ fun HomeScreen(
 
     if (showAddDialog) {
         AddLinkDialog(
-            initialUrl = prefillUrl,
             onDismiss = { showAddDialog = false },
-            onSave = { url, title, note ->
-                viewModel.addLink(url, title, note)
+            onSave = { url, title, note, toVault ->
+                viewModel.addLink(url, title, note, toVault)
                 showAddDialog = false
+            }
+        )
+    }
+
+    editingItem?.let { item ->
+        EditLinkDialog(
+            item = item,
+            onDismiss = { editingItem = null },
+            onSave = { updated ->
+                viewModel.updateItem(updated)
+                editingItem = null
+            }
+        )
+    }
+
+    duplicate?.let { existing ->
+        AlertDialog(
+            onDismissRequest = { viewModel.clearDuplicate() },
+            title = { Text("Already saved") },
+            text = { Text("This link is already in Media Book as:\n${existing.title}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearDuplicate()
+                    openItem(existing)
+                }) { Text("Open") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.clearDuplicate() }) { Text("Close") }
             }
         )
     }
@@ -353,25 +421,26 @@ fun HomeScreen(
                 TextButton(onClick = {
                     viewModel.deleteItem(target)
                     itemToDelete = null
-                }) {
-                    Text("Delete", color = Color(0xFFEF4444))
-                }
+                }) { Text("Delete", color = Color(0xFFEF4444)) }
             },
             dismissButton = {
-                TextButton(onClick = { itemToDelete = null }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { itemToDelete = null }) { Text("Cancel") }
             }
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaGridCard(
     item: MediaLinkEntity,
     compact: Boolean,
+    selected: Boolean,
     onTap: () -> Unit,
+    onLongPress: () -> Unit,
     onTogglePin: () -> Unit,
+    onEdit: () -> Unit,
+    onRefresh: () -> Unit,
     onDelete: () -> Unit
 ) {
     val type = item.mediaType()
@@ -382,19 +451,25 @@ private fun MediaGridCard(
         MediaType.PDF -> R.drawable.ic_pdf
         MediaType.LINK -> R.drawable.ic_link
     }
+    val progress = if (item.durationMs > 0L && item.lastPositionMs > 0L) {
+        (item.lastPositionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(if (compact) 8.dp else 14.dp))
-            .background(SurfaceDark)
-            .clickable(onClick = onTap)
+            .background(MaterialTheme.colorScheme.surface)
+            .then(
+                if (selected) Modifier.border(2.dp, AccentBlue, RoundedCornerShape(if (compact) 8.dp else 14.dp))
+                else Modifier
+            )
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
     ) {
-        // Thumbnail Area (direct tap to play/view)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(if (compact) 0.85f else 1.25f)
-                .background(SurfaceElevated)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (!item.thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -408,24 +483,16 @@ private fun MediaGridCard(
                     painter = painterResource(iconRes),
                     contentDescription = null,
                     tint = AccentBlue.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .size(if (compact) 24.dp else 38.dp)
-                        .align(Alignment.Center)
+                    modifier = Modifier.size(if (compact) 24.dp else 38.dp).align(Alignment.Center)
                 )
             }
 
-            // Subtle dark overlay for badge readability
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
-                        )
-                    )
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))))
             )
 
-            // Center Play button for Video/Audio
             if (type == MediaType.VIDEO || type == MediaType.AUDIO) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -444,7 +511,7 @@ private fun MediaGridCard(
                 }
             }
 
-            // Format Badge
+            // Format badge
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -453,32 +520,53 @@ private fun MediaGridCard(
                     .background(Color.Black.copy(alpha = 0.72f))
                     .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 2.dp)
             ) {
-                Text(
-                    text = item.formatBadge,
-                    color = Color.White,
-                    fontSize = if (compact) 8.sp else 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Text(item.formatBadge, color = Color.White, fontSize = if (compact) 8.sp else 10.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            if (item.isPinned && !compact) {
+            if (selected) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(AccentBlue)
+                ) {
+                    Icon(painter = painterResource(R.drawable.ic_check), contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(13.dp))
+                }
+            } else if (item.isPinned && !compact) {
                 Icon(
                     painter = painterResource(R.drawable.ic_pin),
                     contentDescription = "Pinned",
                     tint = AccentBlue,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(16.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp)
                 )
+            }
+
+            // Resume playback progress bar
+            if (progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.3f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(AccentBlue)
+                    )
+                }
             }
         }
 
-        // Title & Actions
         if (compact) {
             Text(
                 text = item.title,
-                color = TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -488,42 +576,35 @@ private fun MediaGridCard(
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Text(
                     text = item.title,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = 17.sp
                 )
-                if (item.note.isNotBlank()) {
+                if (item.domain.isNotBlank() || item.note.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = item.note,
-                        color = TextSecondary,
+                        text = item.note.ifBlank { item.domain },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    IconButton(onClick = onTogglePin, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_pin),
-                            contentDescription = "Pin",
-                            tint = if (item.isPinned) AccentBlue else TextSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(26.dp)) {
+                        Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = "Refresh", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_delete),
-                            contentDescription = "Delete",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
+                    IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) {
+                        Icon(painter = painterResource(R.drawable.ic_edit), contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    }
+                    IconButton(onClick = onTogglePin, modifier = Modifier.size(26.dp)) {
+                        Icon(painter = painterResource(R.drawable.ic_pin), contentDescription = "Pin", tint = if (item.isPinned) AccentBlue else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(26.dp)) {
+                        Icon(painter = painterResource(R.drawable.ic_delete), contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -532,13 +613,9 @@ private fun MediaGridCard(
 }
 
 @Composable
-private fun MiniAudioPlayer(
-    item: MediaLinkEntity,
-    onClose: () -> Unit
-) {
+private fun MiniAudioPlayer(item: MediaLinkEntity, onClose: () -> Unit) {
     val context = LocalContext.current
     var isPlaying by remember { mutableStateOf(true) }
-
     val player = remember(item.url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(item.url))
@@ -546,116 +623,96 @@ private fun MiniAudioPlayer(
             playWhenReady = true
         }
     }
-
-    DisposableEffect(item.url) {
-        onDispose { player.release() }
-    }
+    DisposableEffect(item.url) { onDispose { player.release() } }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SurfaceElevated)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_audio),
-            contentDescription = null,
-            tint = AccentBlue,
-            modifier = Modifier.size(24.dp)
-        )
+        Icon(painter = painterResource(R.drawable.ic_audio), contentDescription = null, tint = AccentBlue, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                color = TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = item.formatBadge,
-                color = TextSecondary,
-                fontSize = 11.sp
-            )
+            Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.formatBadge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         IconButton(onClick = {
-            if (player.isPlaying) {
-                player.pause()
-                isPlaying = false
-            } else {
-                player.play()
-                isPlaying = true
-            }
+            if (player.isPlaying) { player.pause(); isPlaying = false } else { player.play(); isPlaying = true }
         }) {
-            Icon(
-                painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                contentDescription = "Play/Pause",
-                tint = Color.White
-            )
+            Icon(painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play), contentDescription = "Play/Pause", tint = MaterialTheme.colorScheme.onSurface)
         }
         IconButton(onClick = onClose) {
-            Icon(
-                painter = painterResource(R.drawable.ic_close),
-                contentDescription = "Close audio",
-                tint = TextSecondary
-            )
+            Icon(painter = painterResource(R.drawable.ic_close), contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun AddLinkDialog(
-    initialUrl: String,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
-) {
-    var url by remember { mutableStateOf(initialUrl) }
+private fun AddLinkDialog(onDismiss: () -> Unit, onSave: (String, String, String, Boolean) -> Unit) {
+    var url by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var toVault by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Link to MediaBook") },
+        title = { Text("Add Link to Media Book") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Paste Link (MP4, MP3, JPG, PDF, Web)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Custom Title (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note / Tag (optional)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Paste Link (MP4, MP3, JPG, PDF, Web)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Custom Title (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note / Tag (optional)") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Save in private Vault", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    Switch(checked = toVault, onCheckedChange = { toVault = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (url.isNotBlank()) onSave(url, title, note, toVault) }, colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)) {
+                Text("Save & Sort")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun EditLinkDialog(item: MediaLinkEntity, onDismiss: () -> Unit, onSave: (MediaLinkEntity) -> Unit) {
+    var title by remember { mutableStateOf(item.title) }
+    var note by remember { mutableStateOf(item.note) }
+    var selectedType by remember { mutableStateOf(item.mediaType()) }
+    var isVault by remember { mutableStateOf(item.isVault) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note / Tag") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    MediaType.entries.forEach { type ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type },
+                            label = { Text(type.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Keep in private Vault", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    Switch(checked = isVault, onCheckedChange = { isVault = it })
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (url.isNotBlank()) onSave(url, title, note)
+                    onSave(item.copy(title = title.ifBlank { item.title }, note = note.trim(), type = selectedType.name, isVault = isVault))
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
-            ) {
-                Text("Save & Sort")
-            }
+            ) { Text("Save") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

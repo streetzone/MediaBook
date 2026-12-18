@@ -14,8 +14,8 @@ interface MediaLinkDao {
     @Query("SELECT * FROM media_links ORDER BY isPinned DESC, createdAt DESC")
     fun observeAll(): Flow<List<MediaLinkEntity>>
 
-    @Query("SELECT * FROM media_links WHERE type = :type ORDER BY isPinned DESC, createdAt DESC")
-    fun observeByType(type: String): Flow<List<MediaLinkEntity>>
+    @Query("SELECT * FROM media_links WHERE url = :url LIMIT 1")
+    suspend fun findByUrl(url: String): MediaLinkEntity?
 
     @Query("SELECT * FROM media_links ORDER BY isPinned DESC, createdAt DESC")
     suspend fun getAllOnce(): List<MediaLinkEntity>
@@ -32,6 +32,21 @@ interface MediaLinkDao {
     @Delete
     suspend fun delete(item: MediaLinkEntity)
 
+    @Query("DELETE FROM media_links WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("DELETE FROM media_links")
+    suspend fun deleteAll()
+
     @Query("UPDATE media_links SET isPinned = :pinned WHERE id = :id")
     suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE media_links SET isPinned = :pinned WHERE id IN (:ids)")
+    suspend fun setPinnedBulk(ids: List<Long>, pinned: Boolean)
+
+    @Query("UPDATE media_links SET isVault = :vault WHERE id IN (:ids)")
+    suspend fun setVaultBulk(ids: List<Long>, vault: Boolean)
+
+    @Query("UPDATE media_links SET lastPositionMs = :pos, durationMs = :dur, lastPlayedAt = :playedAt WHERE id = :id")
+    suspend fun updateProgress(id: Long, pos: Long, dur: Long, playedAt: Long)
 }

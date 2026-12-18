@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +47,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.mediabook.app.R
 import com.mediabook.app.data.MediaLinkEntity
-import com.mediabook.app.ui.theme.BgDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -82,14 +82,7 @@ fun ImageViewerScreen(item: MediaLinkEntity, onClose: () -> Unit) {
                 model = item.url,
                 contentDescription = item.title,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offsetX,
-                        translationY = offsetY
-                    )
+                modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offsetX, translationY = offsetY)
             )
         }
     }
@@ -110,9 +103,7 @@ fun PdfViewerScreen(item: MediaLinkEntity, onClose: () -> Unit) {
                 val file = File(context.cacheDir, "preview_${item.url.hashCode()}.pdf")
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    resp.body?.byteStream()?.use { input ->
-                        file.outputStream().use { output -> input.copyTo(output) }
-                    }
+                    resp.body?.byteStream()?.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
                 }
                 val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 val renderer = PdfRenderer(fd)
@@ -129,33 +120,19 @@ fun PdfViewerScreen(item: MediaLinkEntity, onClose: () -> Unit) {
                 renderer.close()
                 fd.close()
                 pages = bitmaps
-            }.onFailure {
-                errorMsg = "Could not load PDF: ${it.message}"
-            }
+            }.onFailure { errorMsg = "Could not load PDF: ${it.message}" }
             isLoading = false
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(BgDark)) {
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ViewerTopBar(title = item.title, badge = "PDF", onClose = onClose)
         when {
-            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color.White)
-            }
-            errorMsg != null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(errorMsg.orEmpty(), color = Color.White)
-            }
-            else -> LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize().padding(8.dp)
-            ) {
+            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            errorMsg != null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text(errorMsg.orEmpty()) }
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().padding(8.dp)) {
                 items(pages) { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().background(Color.White)
-                    )
+                    Image(bitmap = bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().background(Color.White))
                 }
             }
         }
@@ -165,7 +142,7 @@ fun PdfViewerScreen(item: MediaLinkEntity, onClose: () -> Unit) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebViewerScreen(item: MediaLinkEntity, onClose: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().background(BgDark)) {
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ViewerTopBar(title = item.title, badge = "WEB", onClose = onClose)
         AndroidView(
             factory = { ctx ->
@@ -187,26 +164,15 @@ private fun ViewerTopBar(title: String, badge: String, onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF141822))
+            .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         IconButton(onClick = onClose) {
-            Icon(
-                painter = painterResource(R.drawable.ic_back),
-                contentDescription = "Back",
-                tint = Color.White
-            )
+            Icon(painter = painterResource(R.drawable.ic_back), contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(text = badge, color = Color(0xFF9CA3AF), fontSize = 11.sp)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(badge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
     }
 }

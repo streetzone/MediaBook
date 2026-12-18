@@ -1,21 +1,16 @@
-# MediaBook (Android Native)
+# Media Book v2.0 (Android Native)
 
-A 100% free, offline-first Link Notebook & Auto-Media Player app built with **Kotlin + Jetpack Compose + Room DB + Media3/ExoPlayer + Coil Video + Jsoup**.
+100% free, offline-first Link Notebook & Smart Media Player built with **Kotlin + Jetpack Compose + Room DB + Media3/ExoPlayer + Coil Video + Jsoup + AndroidX Biometric**.
 
-## Features
-- **Chrome Direct Share (`ACTION_SEND`)**: Share any link from Chrome or any app straight into MediaBook.
-- **Auto-Sort Engine**: Automatically classifies `MP4/MKV/M3U8` (Video), `MP3/WAV/M4A` (Audio), `JPG/PNG/WEBP` (Images), `PDF`, and `Web` links using URL extensions and HTTP `HEAD` `Content-Type` detection.
-- **Auto Title & Thumbnail**: Scrapes `og:title` / `<title>` and `og:image` with Jsoup for web links, and extracts video frame thumbnails for direct `.mp4` links via Coil Video.
-- **2 / 5 Column Thumbnail Grid**: Portrait default 2-column grid with a 1-tap toggle to 5-column compact grid (and automatic 5-column grid in landscape).
-- **Advanced In-App Video Player (Media3 / ExoPlayer)**:
-  - Left-side vertical swipe: Brightness control
-  - Right-side vertical swipe: Volume control
-  - Double-tap left/right: `-10s` / `+10s` seek
-  - Playback speed selector (`0.5x` - `2.0x`)
-  - Aspect ratio toggle (`Fit`, `Fill`, `Zoom`)
-  - Screen Lock, Repeat/Loop, Fullscreen Landscape, Next/Prev playlist
-- **Built-in Viewers**: Mini audio player bar, pinch-to-zoom image viewer, native `PdfRenderer` PDF reader, and WebView.
-- **Free JSON Backup & Restore**: Export/import all links anytime without a server or storage permissions.
-
-## Build APK via GitHub Actions (Free)
-Push this project to GitHub (`main` branch). The workflow `.github/workflows/build-apk.yml` builds `app-debug.apk` automatically and uploads it under **Actions → Artifacts**.
+## What's New in v2.0
+- **App Name**: `Media Book` + custom geometric Book/Play launcher icon.
+- **Triple App Lock**: **4-digit PIN**, **3×3 Pattern**, and **Fingerprint / Face Biometric** unlock with auto-lock timeout (`Instant` / `30s` / `1m` / `5m`) and optional `FLAG_SECURE` screenshot/recents protection.
+- **Private Vault**: Lock sensitive links inside a dedicated Vault folder.
+- **Dedicated Settings Screen**: Dark / AMOLED / Light themes, default 2/5 grid, default playback speed, double-tap seek duration, auto-play next video, JSON backup/restore, and cache cleaner.
+- **Smart Features**:
+  - Resume playback with progress bar on video thumbnails
+  - Auto duplicate link warning
+  - Smart sort (`Newest`, `Oldest`, `Title A-Z`, `Pinned First`, `Recently Played`)
+  - Long-press multi-select bulk actions (Pin, Vault, Delete)
+  - Edit title/note/category & 1-tap metadata refresh
+  - Picture-in-Picture (PiP) floating video player

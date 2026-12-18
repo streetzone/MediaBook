@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "MediaBook"
+rootProject.name = "Media Book"
 include(":app")

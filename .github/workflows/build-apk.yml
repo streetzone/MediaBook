@@ -1,4 +1,4 @@
-name: Build MediaBook APK
+name: Build Media Book APK
 
 on:
   push:
@@ -29,5 +29,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MediaBook-debug-apk
+          name: MediaBook-v2-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

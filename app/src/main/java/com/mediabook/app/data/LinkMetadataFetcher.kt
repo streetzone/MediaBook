@@ -13,7 +13,8 @@ data class FetchedLinkMetadata(
     val title: String,
     val thumbnailUrl: String?,
     val type: MediaType,
-    val formatBadge: String
+    val formatBadge: String,
+    val domain: String
 )
 
 object LinkMetadataFetcher {
@@ -30,10 +31,10 @@ object LinkMetadataFetcher {
 
     suspend fun fetch(rawUrl: String): FetchedLinkMetadata = withContext(Dispatchers.IO) {
         val url = normalizeUrl(rawUrl)
+        val domain = extractDomain(url)
         var detectedType = MediaType.fromUrlExtension(url)
         var badge = extractBadge(url, detectedType)
 
-        // If extension is missing, probe Content-Type with a lightweight HEAD request
         if (detectedType == null) {
             val contentType = probeContentType(url)
             detectedType = when {
@@ -47,22 +48,13 @@ object LinkMetadataFetcher {
             badge = extractBadgeFromContentType(contentType, detectedType)
         }
 
-        // Direct media types: image uses itself as thumbnail; video uses Coil VideoFrameDecoder
-        if (detectedType == MediaType.VIDEO) {
+        if (detectedType == MediaType.VIDEO || detectedType == MediaType.IMAGE) {
             return@withContext FetchedLinkMetadata(
                 title = cleanTitleFromUrl(url),
                 thumbnailUrl = url,
-                type = MediaType.VIDEO,
-                formatBadge = badge
-            )
-        }
-
-        if (detectedType == MediaType.IMAGE) {
-            return@withContext FetchedLinkMetadata(
-                title = cleanTitleFromUrl(url),
-                thumbnailUrl = url,
-                type = MediaType.IMAGE,
-                formatBadge = badge
+                type = detectedType,
+                formatBadge = badge,
+                domain = domain
             )
         }
 
@@ -71,11 +63,11 @@ object LinkMetadataFetcher {
                 title = cleanTitleFromUrl(url),
                 thumbnailUrl = null,
                 type = detectedType,
-                formatBadge = badge
+                formatBadge = badge,
+                domain = domain
             )
         }
 
-        // Web / Video page: scrape OpenGraph headline & thumbnail with Jsoup
         runCatching {
             val doc = Jsoup.connect(url)
                 .userAgent(USER_AGENT)
@@ -104,14 +96,16 @@ object LinkMetadataFetcher {
                 title = title,
                 thumbnailUrl = thumb,
                 type = resolvedType,
-                formatBadge = if (resolvedType == MediaType.VIDEO) "VIDEO" else "WEB"
+                formatBadge = if (resolvedType == MediaType.VIDEO) "VIDEO" else "WEB",
+                domain = domain
             )
         }.getOrElse {
             FetchedLinkMetadata(
                 title = cleanTitleFromUrl(url),
                 thumbnailUrl = null,
                 type = MediaType.LINK,
-                formatBadge = "WEB"
+                formatBadge = "WEB",
+                domain = domain
             )
         }
     }
@@ -121,6 +115,12 @@ object LinkMetadataFetcher {
         val match = Regex("https?://\\S+").find(trimmed)?.value
         if (match != null) return match
         return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+    }
+
+    fun extractDomain(url: String): String {
+        return runCatching {
+            Uri.parse(url).host?.removePrefix("www.").orEmpty()
+        }.getOrDefault("")
     }
 
     private fun probeContentType(url: String): String? {

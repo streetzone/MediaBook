@@ -12,8 +12,8 @@ android {
         applicationId = "com.mediabook.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -59,6 +59,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("androidx.activity:activity-compose:1.9.1")
+    implementation("androidx.fragment:fragment-ktx:1.8.2")
+
+    // Biometric authentication (Fingerprint / Face Unlock)
+    implementation("androidx.biometric:biometric:1.1.0")
 
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
@@ -73,25 +77,23 @@ dependencies {
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
-    // Media3 / ExoPlayer (Video & Audio playback)
+    // Media3 / ExoPlayer
     val media3Version = "1.4.0"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
 
-    // Coil (Image & Video thumbnail extraction)
+    // Coil (Images + direct video frame thumbnails)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
 
     // Jsoup (Auto title & OpenGraph thumbnail scraping)
     implementation("org.jsoup:jsoup:1.18.1")
 
-    // OkHttp (Lightweight HEAD Content-Type detection & PDF download)
+    // OkHttp (Content-Type HEAD probe & PDF preview download)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Coroutines
+    // Coroutines & Gson
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-
-    // Gson (Free JSON backup & restore)
     implementation("com.google.code.gson:gson:2.11.0")
 }
