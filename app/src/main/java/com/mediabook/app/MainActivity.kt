@@ -139,6 +139,7 @@ class MainActivity : FragmentActivity() {
                     activeTool != null -> {
                         val close = { activeTool = null }
                         when (activeTool!!) {
+                            ToolId.WHATSAPP_STUDIO -> WhatsAppStudioTool(viewModel, close)
                             ToolId.GEO_CAMERA -> GeoCameraScreen(close)
                             ToolId.QR_STUDIO -> QrStudioTool(close)
                             ToolId.URL_CLEANER -> UrlCleanerTool(viewModel, close)

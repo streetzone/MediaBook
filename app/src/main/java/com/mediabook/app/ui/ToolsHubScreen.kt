@@ -60,6 +60,7 @@ enum class ToolId(
     val accent: Color,
     val badge: String = "FREE"
 ) {
+    WHATSAPP_STUDIO("WhatsApp Studio", "Direct chat link, 12+ templates, styler & QR", ToolCategory.LINK, R.drawable.ic_whatsapp, Color(0xFF16A34A), "HOT"),
     GEO_CAMERA("Geo-Tag Camera", "GPS address, time & map stamp photo", ToolCategory.GEO, R.drawable.ic_camera, Color(0xFF0EA5E9), "PRO"),
     QR_STUDIO("QR Code Studio", "Custom QR generator & gallery save", ToolCategory.LINK, R.drawable.ic_qr, Color(0xFF3B82F6), "OFFLINE"),
     URL_CLEANER("URL Cleaner", "Remove utm, fbclid & tracking tags", ToolCategory.LINK, R.drawable.ic_link, Color(0xFF06B6D4), "FAST"),
