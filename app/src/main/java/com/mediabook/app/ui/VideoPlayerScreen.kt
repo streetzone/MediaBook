@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -100,7 +101,13 @@ fun VideoPlayerScreen(
     var isPlaying by remember { mutableStateOf(true) }
     var playbackSpeed by remember { mutableFloatStateOf(defaultSpeed) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showSleepMenu by remember { mutableStateOf(false) }
+    var sleepTimerMin by remember { mutableIntStateOf(0) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+
+    // A-B Loop markers
+    var loopStartMs by remember { mutableStateOf<Long?>(null) }
+    var loopEndMs by remember { mutableStateOf<Long?>(null) }
 
     var durationMs by remember { mutableLongStateOf(0L) }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -114,19 +121,18 @@ fun VideoPlayerScreen(
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var gestureHudValue by remember { mutableFloatStateOf(0f) }
     var gestureHudIsBrightness by remember { mutableStateOf(true) }
-    var doubleTapText by remember { mutableStateOf<String?>(null) }
+    var centerBadgeText by remember { mutableStateOf<String?>(null) }
 
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
-        }
+        ExoPlayer.Builder(context).build().apply { playWhenReady = true }
     }
 
     LaunchedEffect(currentItem?.id) {
         currentItem?.let { item ->
+            loopStartMs = null
+            loopEndMs = null
             exoPlayer.setMediaItem(MediaItem.fromUri(item.url))
             exoPlayer.prepare()
-            // Resume playback from saved position if valid
             if (item.lastPositionMs > 3000L && (item.durationMs == 0L || item.lastPositionMs < item.durationMs - 5000L)) {
                 exoPlayer.seekTo(item.lastPositionMs)
             }
@@ -134,12 +140,17 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(playbackSpeed) {
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
-    }
+    LaunchedEffect(playbackSpeed) { exoPlayer.setPlaybackSpeed(playbackSpeed) }
+    LaunchedEffect(isLooping) { exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
 
-    LaunchedEffect(isLooping) {
-        exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    // Sleep timer countdown
+    LaunchedEffect(sleepTimerMin) {
+        if (sleepTimerMin > 0) {
+            delay(sleepTimerMin * 60_000L)
+            exoPlayer.pause()
+            sleepTimerMin = 0
+            centerBadgeText = "Sleep timer paused"
+        }
     }
 
     DisposableEffect(Unit) {
@@ -149,96 +160,66 @@ fun VideoPlayerScreen(
             WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = WindowInsetsControllerCompat(window, window.decorView)
             controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && autoPlayNext && !isLooping) {
                     currentItem?.let { onProgressSave(it.id, 0L, exoPlayer.duration.coerceAtLeast(0L)) }
-                    if (currentIndex < playlist.lastIndex) {
-                        currentIndex++
-                    }
+                    if (currentIndex < playlist.lastIndex) currentIndex++
                 }
             }
         }
         exoPlayer.addListener(listener)
-
         onDispose {
-            currentItem?.let {
-                onProgressSave(it.id, exoPlayer.currentPosition, exoPlayer.duration)
-            }
+            currentItem?.let { onProgressSave(it.id, exoPlayer.currentPosition, exoPlayer.duration) }
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             if (window != null) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 WindowCompat.setDecorFitsSystemWindows(window, true)
-                WindowInsetsControllerCompat(window, window.decorView)
-                    .show(WindowInsetsCompat.Type.systemBars())
+                WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
 
-    LaunchedEffect(exoPlayer) {
+    // Poll progress & handle A-B Loop
+    LaunchedEffect(exoPlayer, loopStartMs, loopEndMs) {
         while (true) {
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
-            delay(400)
+            val a = loopStartMs
+            val b = loopEndMs
+            if (a != null && b != null && b > a && positionMs >= b) {
+                exoPlayer.seekTo(a)
+            }
+            delay(350)
         }
     }
 
-    // Periodically save resume progress
     LaunchedEffect(currentItem?.id) {
         while (true) {
             delay(4000)
-            currentItem?.let {
-                if (exoPlayer.duration > 0) {
-                    onProgressSave(it.id, exoPlayer.currentPosition, exoPlayer.duration)
-                }
-            }
+            currentItem?.let { if (exoPlayer.duration > 0) onProgressSave(it.id, exoPlayer.currentPosition, exoPlayer.duration) }
         }
     }
 
     LaunchedEffect(showControls, isPlaying, isLocked) {
-        if (showControls && isPlaying && !isLocked && !showSpeedMenu) {
+        if (showControls && isPlaying && !isLocked && !showSpeedMenu && !showSleepMenu) {
             delay(3500)
             showControls = false
         }
     }
+    LaunchedEffect(gestureHudText) { if (gestureHudText != null) { delay(1000); gestureHudText = null } }
+    LaunchedEffect(centerBadgeText) { if (centerBadgeText != null) { delay(850); centerBadgeText = null } }
 
-    LaunchedEffect(gestureHudText) {
-        if (gestureHudText != null) {
-            delay(1000)
-            gestureHudText = null
-        }
-    }
-
-    LaunchedEffect(doubleTapText) {
-        if (doubleTapText != null) {
-            delay(700)
-            doubleTapText = null
-        }
-    }
-
-    BackHandler {
-        if (!isLocked) onClose()
-    }
+    BackHandler { if (!isLocked) onClose() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    this.resizeMode = resizeMode
-                }
-            },
+            factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; this.resizeMode = resizeMode } },
             update = { view -> view.resizeMode = resizeMode },
             modifier = Modifier.fillMaxSize()
         )
@@ -254,15 +235,23 @@ fun VideoPlayerScreen(
                             onDoubleTap = { offset ->
                                 if (offset.x < size.width / 2f) {
                                     exoPlayer.seekTo((exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L))
-                                    doubleTapText = "-${doubleTapSeekSec}s"
+                                    centerBadgeText = "-${doubleTapSeekSec}s"
                                 } else {
-                                    val target = (exoPlayer.currentPosition + seekStepMs)
-                                        .coerceAtMost(exoPlayer.duration.coerceAtLeast(0L))
+                                    val target = (exoPlayer.currentPosition + seekStepMs).coerceAtMost(exoPlayer.duration.coerceAtLeast(0L))
                                     exoPlayer.seekTo(target)
-                                    doubleTapText = "+${doubleTapSeekSec}s"
+                                    centerBadgeText = "+${doubleTapSeekSec}s"
                                 }
                             }
                         )
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, dragAmount ->
+                            change.consume()
+                            val deltaMs = (dragAmount / size.width.toFloat() * 90_000f).toLong()
+                            val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
+                            exoPlayer.seekTo(target)
+                            centerBadgeText = formatTime(target)
+                        }
                     }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { change, dragAmount ->
@@ -270,11 +259,7 @@ fun VideoPlayerScreen(
                             val delta = -dragAmount / size.height.toFloat() * 1.4f
                             if (change.position.x < size.width / 2f) {
                                 brightness = (brightness + delta).coerceIn(0.05f, 1.0f)
-                                activity?.window?.let { win ->
-                                    val params = win.attributes
-                                    params.screenBrightness = brightness
-                                    win.attributes = params
-                                }
+                                activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = brightness } }
                                 gestureHudIsBrightness = true
                                 gestureHudValue = brightness
                                 gestureHudText = "${(brightness * 100).toInt()}%"
@@ -292,95 +277,58 @@ fun VideoPlayerScreen(
             Box(modifier = Modifier.fillMaxSize().clickable { showControls = !showControls })
         }
 
-        // Brightness / Volume HUD
-        AnimatedVisibility(
-            visible = gestureHudText != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
+        AnimatedVisibility(visible = gestureHudText != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Icon(
-                    painter = painterResource(if (gestureHudIsBrightness) R.drawable.ic_brightness else R.drawable.ic_volume),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
+                Icon(painter = painterResource(if (gestureHudIsBrightness) R.drawable.ic_brightness else R.drawable.ic_volume), contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(gestureHudText.orEmpty(), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier.width(100.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(gestureHudValue.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(AccentBlue)
-                    )
+                Box(modifier = Modifier.width(100.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+                    Box(modifier = Modifier.fillMaxWidth(gestureHudValue.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(AccentBlue))
                 }
             }
         }
 
-        // Double-tap Seek HUD
-        AnimatedVisibility(
-            visible = doubleTapText != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Text(doubleTapText.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        AnimatedVisibility(visible = centerBadgeText != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
+            Box(modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.68f)).padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Text(centerBadgeText.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
 
-        // Controls Overlay
         AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (isLocked) {
                     IconButton(
                         onClick = { isLocked = false },
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(20.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.6f))
-                    ) {
-                        Icon(painter = painterResource(R.drawable.ic_lock), contentDescription = "Unlock", tint = Color.White)
-                    }
+                        modifier = Modifier.align(Alignment.CenterStart).padding(20.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
+                    ) { Icon(painter = painterResource(R.drawable.ic_lock), contentDescription = "Unlock", tint = Color.White) }
                 } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)))
-                            .padding(horizontal = 10.dp, vertical = 14.dp)
-                            .align(Alignment.TopCenter)
+                        modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent))).padding(horizontal = 10.dp, vertical = 14.dp).align(Alignment.TopCenter)
                     ) {
-                        IconButton(onClick = onClose) {
-                            Icon(painter = painterResource(R.drawable.ic_back), contentDescription = "Back", tint = Color.White)
-                        }
+                        IconButton(onClick = onClose) { Icon(painter = painterResource(R.drawable.ic_back), contentDescription = "Back", tint = Color.White) }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(currentItem?.title.orEmpty(), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-                            Text(currentItem?.formatBadge.orEmpty(), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                            Text(currentItem?.formatBadge.orEmpty() + if (sleepTimerMin > 0) " • Sleep ${sleepTimerMin}m" else "", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                        }
+                        Box {
+                            IconButton(onClick = { showSleepMenu = true }) {
+                                Icon(painter = painterResource(R.drawable.ic_sleep), contentDescription = "Sleep Timer", tint = if (sleepTimerMin > 0) AccentBlue else Color.White)
+                            }
+                            DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {
+                                listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "60 min").forEach { (min, lbl) ->
+                                    DropdownMenuItem(text = { Text(lbl) }, onClick = { sleepTimerMin = min; showSleepMenu = false })
+                                }
+                            }
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             IconButton(onClick = {
-                                val params = PictureInPictureParams.Builder()
-                                    .setAspectRatio(Rational(16, 9))
-                                    .build()
-                                activity?.enterPictureInPictureMode(params)
-                            }) {
-                                Icon(painter = painterResource(R.drawable.ic_pip), contentDescription = "PiP", tint = Color.White)
-                            }
+                                activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+                            }) { Icon(painter = painterResource(R.drawable.ic_pip), contentDescription = "PiP", tint = Color.White) }
                         }
                         IconButton(onClick = { isLooping = !isLooping }) {
                             Icon(painter = painterResource(R.drawable.ic_repeat), contentDescription = "Repeat", tint = if (isLooping) AccentBlue else Color.White)
@@ -390,13 +338,9 @@ fun VideoPlayerScreen(
                         }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.Center)) {
                         IconButton(onClick = { if (currentIndex > 0) currentIndex-- }, enabled = currentIndex > 0) {
-                            Icon(painter = painterResource(R.drawable.ic_prev), contentDescription = "Previous", tint = if (currentIndex > 0) Color.White else Color.Gray, modifier = Modifier.size(30.dp))
+                            Icon(painter = painterResource(R.drawable.ic_prev), contentDescription = "Prev", tint = if (currentIndex > 0) Color.White else Color.Gray, modifier = Modifier.size(30.dp))
                         }
                         IconButton(onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - doubleTapSeekSec * 1000L).coerceAtLeast(0L)) }) {
                             Icon(painter = painterResource(R.drawable.ic_replay_10), contentDescription = "Back", tint = Color.White, modifier = Modifier.size(32.dp))
@@ -404,14 +348,9 @@ fun VideoPlayerScreen(
                         IconButton(
                             onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
                             modifier = Modifier.size(64.dp).clip(CircleShape).background(AccentBlue.copy(alpha = 0.92f))
-                        ) {
-                            Icon(painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play), contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp))
-                        }
-                        IconButton(onClick = {
-                            val target = (exoPlayer.currentPosition + doubleTapSeekSec * 1000L).coerceAtMost(exoPlayer.duration.coerceAtLeast(0L))
-                            exoPlayer.seekTo(target)
-                        }) {
-                            Icon(painter = painterResource(R.drawable.ic_forward_10), contentDescription = "Forward", tint = Color.White, modifier = Modifier.size(32.dp))
+                        ) { Icon(painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play), contentDescription = "Play", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                        IconButton(onClick = { exoPlayer.seekTo((exoPlayer.currentPosition + doubleTapSeekSec * 1000L).coerceAtMost(exoPlayer.duration.coerceAtLeast(0L))) }) {
+                            Icon(painter = painterResource(R.drawable.ic_forward_10), contentDescription = "Fwd", tint = Color.White, modifier = Modifier.size(32.dp))
                         }
                         IconButton(onClick = { if (currentIndex < playlist.lastIndex) currentIndex++ }, enabled = currentIndex < playlist.lastIndex) {
                             Icon(painter = painterResource(R.drawable.ic_next), contentDescription = "Next", tint = if (currentIndex < playlist.lastIndex) Color.White else Color.Gray, modifier = Modifier.size(30.dp))
@@ -419,39 +358,23 @@ fun VideoPlayerScreen(
                     }
 
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .align(Alignment.BottomCenter)
+                        modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))).padding(horizontal = 14.dp, vertical = 12.dp).align(Alignment.BottomCenter)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(formatTime(positionMs), color = Color.White, fontSize = 12.sp)
                             Slider(
                                 value = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f,
                                 onValueChange = { exoPlayer.seekTo((it * durationMs).toLong()) },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = AccentBlue,
-                                    activeTrackColor = AccentBlue,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                ),
+                                colors = SliderDefaults.colors(thumbColor = AccentBlue, activeTrackColor = AccentBlue, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                             )
                             Text(formatTime(durationMs), color = Color.White, fontSize = 12.sp)
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                             Box {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .clickable { showSpeedMenu = true }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.14f)).clickable { showSpeedMenu = true }.padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Icon(painter = painterResource(R.drawable.ic_speed), contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -463,24 +386,32 @@ fun VideoPlayerScreen(
                                     }
                                 }
                             }
-                            val aspectLabel = when (resizeMode) {
-                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Fill"
-                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
-                                else -> "Fit"
+                            // A-B Loop button
+                            val abLabel = when {
+                                loopStartMs == null -> "A-B"
+                                loopEndMs == null -> "Set B"
+                                else -> "Clear AB"
                             }
+                            Box(
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (loopStartMs != null) AccentBlue.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.14f)).clickable {
+                                    when {
+                                        loopStartMs == null -> { loopStartMs = exoPlayer.currentPosition; centerBadgeText = "Loop A set" }
+                                        loopEndMs == null -> { loopEndMs = exoPlayer.currentPosition; centerBadgeText = "Loop A-B active" }
+                                        else -> { loopStartMs = null; loopEndMs = null; centerBadgeText = "Loop cleared" }
+                                    }
+                                }.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text(abLabel, color = Color.White, fontSize = 12.sp) }
+
+                            val aspectLabel = when (resizeMode) { AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Fill"; AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"; else -> "Fit" }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable {
-                                        resizeMode = when (resizeMode) {
-                                            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                            AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                        }
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.14f)).clickable {
+                                    resizeMode = when (resizeMode) {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                        AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                }.padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Icon(painter = painterResource(R.drawable.ic_aspect), contentDescription = "Aspect", tint = Color.White, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -489,9 +420,7 @@ fun VideoPlayerScreen(
                             IconButton(onClick = {
                                 isLandscape = !isLandscape
                                 activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            }) {
-                                Icon(painter = painterResource(R.drawable.ic_fullscreen), contentDescription = "Fullscreen", tint = Color.White)
-                            }
+                            }) { Icon(painter = painterResource(R.drawable.ic_fullscreen), contentDescription = "Fullscreen", tint = Color.White) }
                         }
                     }
                 }

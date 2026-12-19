@@ -1,16 +1,14 @@
-# Media Book v2.0 (Android Native)
+# Media Book v3.0 — All-in-One Link Notebook, Player, GeoCam & Tools Hub
 
-100% free, offline-first Link Notebook & Smart Media Player built with **Kotlin + Jetpack Compose + Room DB + Media3/ExoPlayer + Coil Video + Jsoup + AndroidX Biometric**.
+100% free, offline-first Android app built with **Kotlin + Jetpack Compose + Room DB + Media3/ExoPlayer + CameraX + ZXing + AndroidX Biometric**.
 
-## What's New in v2.0
-- **App Name**: `Media Book` + custom geometric Book/Play launcher icon.
-- **Triple App Lock**: **4-digit PIN**, **3×3 Pattern**, and **Fingerprint / Face Biometric** unlock with auto-lock timeout (`Instant` / `30s` / `1m` / `5m`) and optional `FLAG_SECURE` screenshot/recents protection.
-- **Private Vault**: Lock sensitive links inside a dedicated Vault folder.
-- **Dedicated Settings Screen**: Dark / AMOLED / Light themes, default 2/5 grid, default playback speed, double-tap seek duration, auto-play next video, JSON backup/restore, and cache cleaner.
-- **Smart Features**:
-  - Resume playback with progress bar on video thumbnails
-  - Auto duplicate link warning
-  - Smart sort (`Newest`, `Oldest`, `Title A-Z`, `Pinned First`, `Recently Played`)
-  - Long-press multi-select bulk actions (Pin, Vault, Delete)
-  - Edit title/note/category & 1-tap metadata refresh
-  - Picture-in-Picture (PiP) floating video player
+## What's New in v3.0
+- **Bottom Navigation Bar**: `Home` | `Tools` | `Vault` | `Settings`
+- **29 Built-in Offline Tools (`Tools Hub`)**:
+  - **GPS Geo-Tag Camera** (CameraX + Free Geocoder + 3 stamp templates + Gallery photo stamp!)
+  - **Link & Web**: QR Code Studio, URL Cleaner, Bulk Link Extractor, Dead Link Scanner, HTML Notebook Exporter
+  - **Media & PDF**: Images to PDF Maker, Image Compress/Convert, Direct Media Downloader, Color Palette Picker, Watermark Maker, Quote Card Maker, Screen Dead-Pixel Tester, SRT Subtitle Time Shifter
+  - **Text & Dev**: Text Cleaner & Case Converter, Word & Reading Time Counter, JSON Formatter, Base64/URL Codec, Hash Generator (`MD5`/`SHA-256`)
+  - **Calculators**: Download Time Calc, GST & Discount, EMI Calculator, Age/Year Diff, Unit Converter Pro (`Length`/`Weight`/`Temp`/`Katha-Bigha`), Pomodoro Focus Timer
+  - **Security & System**: Password Generator, AES Text Encrypt/Decrypt, Device & Storage Info, Random Picker & UUID
+- **Video Player v3 Upgrades**: Horizontal swipe seek preview, Sleep Timer (`15m`/`30m`/`60m`), and **A–B Loop**.

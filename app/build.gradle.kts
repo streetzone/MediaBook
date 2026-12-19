@@ -12,8 +12,8 @@ android {
         applicationId = "com.mediabook.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "3.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -61,7 +61,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.1")
     implementation("androidx.fragment:fragment-ktx:1.8.2")
 
-    // Biometric authentication (Fingerprint / Face Unlock)
+    // Biometric (Fingerprint / Face)
     implementation("androidx.biometric:biometric:1.1.0")
 
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
@@ -71,7 +71,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.foundation:foundation")
 
-    // Room Database (100% free & offline)
+    // Room DB (100% free & offline)
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
@@ -83,14 +83,24 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
 
-    // Coil (Images + direct video frame thumbnails)
+    // CameraX (Free GPS Geo-Tag Camera)
+    val cameraxVersion = "1.3.4"
+    implementation("androidx.camera:camera-core:$cameraxVersion")
+    implementation("androidx.camera:camera-camera2:$cameraxVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+    implementation("androidx.camera:camera-view:$cameraxVersion")
+
+    // ZXing Core (100% free offline QR Code generation)
+    implementation("com.google.zxing:core:3.5.3")
+
+    // Coil (Images + Video Frame Thumbnails)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
 
-    // Jsoup (Auto title & OpenGraph thumbnail scraping)
+    // Jsoup (OpenGraph auto title/thumbnail scraping)
     implementation("org.jsoup:jsoup:1.18.1")
 
-    // OkHttp (Content-Type HEAD probe & PDF preview download)
+    // OkHttp (Content-Type HEAD check, dead link scanner & PDF download)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Coroutines & Gson

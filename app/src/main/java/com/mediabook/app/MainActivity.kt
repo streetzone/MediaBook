@@ -8,6 +8,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,18 +24,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.fragment.app.FragmentActivity
 import com.mediabook.app.data.LockMode
 import com.mediabook.app.data.MediaLinkEntity
-import com.mediabook.app.ui.HomeScreen
-import com.mediabook.app.ui.ImageViewerScreen
-import com.mediabook.app.ui.LockScreen
-import com.mediabook.app.ui.MediaViewModel
-import com.mediabook.app.ui.PdfViewerScreen
-import com.mediabook.app.ui.SettingsScreen
-import com.mediabook.app.ui.VideoPlayerScreen
-import com.mediabook.app.ui.WebViewerScreen
+import com.mediabook.app.ui.*
 import com.mediabook.app.ui.theme.MediaBookTheme
+
+private enum class MainTab(val label: String, val icon: Int) {
+    HOME("Home", R.drawable.ic_home),
+    TOOLS("Tools", R.drawable.ic_tools),
+    VAULT("Vault", R.drawable.ic_vault),
+    SETTINGS("Settings", R.drawable.ic_settings)
+}
 
 class MainActivity : FragmentActivity() {
 
@@ -50,11 +61,8 @@ class MainActivity : FragmentActivity() {
             val toastMsg by viewModel.toastMessage.collectAsState()
 
             LaunchedEffect(secureScreen) {
-                if (secureScreen) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                }
+                if (secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
 
             LaunchedEffect(toastMsg) {
@@ -65,7 +73,8 @@ class MainActivity : FragmentActivity() {
             }
 
             var isAppUnlocked by isAppUnlockedState
-            var showSettings by remember { mutableStateOf(false) }
+            var activeTab by remember { mutableStateOf(MainTab.HOME) }
+            var activeTool by remember { mutableStateOf<ToolId?>(null) }
             var setupLockMode by remember { mutableStateOf<LockMode?>(null) }
             var unlockForVault by remember { mutableStateOf(false) }
 
@@ -75,100 +84,148 @@ class MainActivity : FragmentActivity() {
             var activePdf by remember { mutableStateOf<MediaLinkEntity?>(null) }
             var activeWeb by remember { mutableStateOf<MediaLinkEntity?>(null) }
 
-            val exportLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.CreateDocument("application/json")
-            ) { uri -> uri?.let { viewModel.exportBackup(it) } }
-
-            val importLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenDocument()
-            ) { uri -> uri?.let { viewModel.importBackup(it) } }
+            val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                uri?.let { viewModel.exportBackup(it) }
+            }
+            val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                uri?.let { viewModel.importBackup(it) }
+            }
 
             MediaBookTheme(mode = themeMode) {
                 when {
-                    setupLockMode != null -> {
-                        LockScreen(
-                            mode = setupLockMode!!,
-                            biometricEnabled = false,
-                            isSetupMode = true,
-                            onVerify = { true },
-                            onSuccess = { secret ->
-                                viewModel.configureLock(setupLockMode!!, secret)
-                                setupLockMode = null
-                                isAppUnlocked = true
-                                viewModel.toastMessage.value = "App lock enabled"
-                            },
-                            onCancelSetup = { setupLockMode = null }
-                        )
-                    }
-                    unlockForVault && lockMode != LockMode.NONE -> {
-                        LockScreen(
-                            mode = lockMode,
-                            biometricEnabled = biometricEnabled,
-                            titleOverride = "Unlock Vault",
-                            onVerify = { viewModel.prefs.verifySecret(it) },
-                            onSuccess = {
-                                unlockForVault = false
-                                viewModel.showVaultOnly.value = true
-                            },
-                            onCancelSetup = { unlockForVault = false }
-                        )
-                    }
-                    !isAppUnlocked && lockMode != LockMode.NONE -> {
-                        LockScreen(
-                            mode = lockMode,
-                            biometricEnabled = biometricEnabled,
-                            onVerify = { viewModel.prefs.verifySecret(it) },
-                            onSuccess = { isAppUnlocked = true }
-                        )
-                    }
-                    activeVideoList != null -> {
-                        VideoPlayerScreen(
-                            playlist = activeVideoList.orEmpty(),
-                            startIndex = activeVideoIndex,
-                            defaultSpeed = defaultSpeed,
-                            doubleTapSeekSec = doubleTapSec,
-                            autoPlayNext = autoPlayNext,
-                            onProgressSave = { id, pos, dur -> viewModel.savePlaybackProgress(id, pos, dur) },
-                            onClose = { activeVideoList = null }
-                        )
-                    }
-                    activeImage != null -> {
-                        ImageViewerScreen(item = activeImage!!, onClose = { activeImage = null })
-                    }
-                    activePdf != null -> {
-                        PdfViewerScreen(item = activePdf!!, onClose = { activePdf = null })
-                    }
-                    activeWeb != null -> {
-                        WebViewerScreen(item = activeWeb!!, onClose = { activeWeb = null })
-                    }
-                    showSettings -> {
-                        SettingsScreen(
-                            viewModel = viewModel,
-                            onClose = { showSettings = false },
-                            onSetupLock = { mode -> setupLockMode = mode },
-                            onExportClick = { exportLauncher.launch("mediabook_backup.json") },
-                            onImportClick = { importLauncher.launch(arrayOf("application/json")) }
-                        )
+                    setupLockMode != null -> LockScreen(
+                        mode = setupLockMode!!,
+                        biometricEnabled = false,
+                        isSetupMode = true,
+                        onVerify = { true },
+                        onSuccess = { secret ->
+                            viewModel.configureLock(setupLockMode!!, secret)
+                            setupLockMode = null
+                            isAppUnlocked = true
+                            viewModel.toastMessage.value = "App lock enabled"
+                        },
+                        onCancelSetup = { setupLockMode = null }
+                    )
+                    unlockForVault && lockMode != LockMode.NONE -> LockScreen(
+                        mode = lockMode,
+                        biometricEnabled = biometricEnabled,
+                        titleOverride = "Unlock Vault",
+                        onVerify = { viewModel.prefs.verifySecret(it) },
+                        onSuccess = {
+                            unlockForVault = false
+                            viewModel.showVaultOnly.value = true
+                            activeTab = MainTab.VAULT
+                        },
+                        onCancelSetup = { unlockForVault = false }
+                    )
+                    !isAppUnlocked && lockMode != LockMode.NONE -> LockScreen(
+                        mode = lockMode,
+                        biometricEnabled = biometricEnabled,
+                        onVerify = { viewModel.prefs.verifySecret(it) },
+                        onSuccess = { isAppUnlocked = true }
+                    )
+                    activeVideoList != null -> VideoPlayerScreen(
+                        playlist = activeVideoList.orEmpty(),
+                        startIndex = activeVideoIndex,
+                        defaultSpeed = defaultSpeed,
+                        doubleTapSeekSec = doubleTapSec,
+                        autoPlayNext = autoPlayNext,
+                        onProgressSave = { id, pos, dur -> viewModel.savePlaybackProgress(id, pos, dur) },
+                        onClose = { activeVideoList = null }
+                    )
+                    activeImage != null -> ImageViewerScreen(item = activeImage!!, onClose = { activeImage = null })
+                    activePdf != null -> PdfViewerScreen(item = activePdf!!, onClose = { activePdf = null })
+                    activeWeb != null -> WebViewerScreen(item = activeWeb!!, onClose = { activeWeb = null })
+                    activeTool != null -> {
+                        val close = { activeTool = null }
+                        when (activeTool!!) {
+                            ToolId.GEO_CAMERA -> GeoCameraScreen(close)
+                            ToolId.QR_STUDIO -> QrStudioTool(close)
+                            ToolId.URL_CLEANER -> UrlCleanerTool(viewModel, close)
+                            ToolId.BULK_EXTRACTOR -> BulkExtractorTool(viewModel, close)
+                            ToolId.DEAD_SCANNER -> DeadLinkScannerTool(viewModel, close)
+                            ToolId.IMG_TO_PDF -> ImagesToPdfTool(close)
+                            ToolId.IMG_COMPRESS -> ImageCompressTool(close)
+                            ToolId.DIRECT_DL -> DirectDownloaderTool(close)
+                            ToolId.COLOR_PICKER -> ColorPaletteTool(close)
+                            ToolId.WATERMARK -> WatermarkMakerTool(close)
+                            ToolId.QUOTE_MAKER -> QuoteCardTool(close)
+                            ToolId.PIXEL_TEST -> ScreenTesterTool(close)
+                            ToolId.SRT_SHIFTER -> SrtShifterTool(close)
+                            ToolId.TEXT_CLEANER -> TextCleanerTool(close)
+                            ToolId.WORD_COUNTER -> WordCounterTool(close)
+                            ToolId.JSON_FORMAT -> JsonFormatterTool(close)
+                            ToolId.BASE64_CODEC -> Base64CodecTool(close)
+                            ToolId.HASH_GEN -> HashGeneratorTool(close)
+                            ToolId.DL_TIME -> DownloadTimeCalcTool(close)
+                            ToolId.GST_CALC -> GstDiscountCalcTool(close)
+                            ToolId.EMI_CALC -> EmiCalcTool(close)
+                            ToolId.AGE_CALC -> AgeDateCalcTool(close)
+                            ToolId.UNIT_CONV -> UnitConverterTool(close)
+                            ToolId.POMODORO -> PomodoroTimerTool(close)
+                            ToolId.PASSWORD_GEN -> PasswordGenTool(close)
+                            ToolId.AES_LOCK -> AesEncryptTool(close)
+                            ToolId.DEVICE_INFO -> DeviceInfoTool(close)
+                            ToolId.RANDOM_UUID -> RandomUuidTool(close)
+                            ToolId.HTML_EXPORT -> HtmlExportTool(viewModel, close)
+                        }
                     }
                     else -> {
-                        HomeScreen(
-                            viewModel = viewModel,
-                            onOpenVideo = { list, idx ->
-                                activeVideoList = list
-                                activeVideoIndex = idx
-                            },
-                            onOpenImage = { activeImage = it },
-                            onOpenPdf = { activePdf = it },
-                            onOpenWeb = { activeWeb = it },
-                            onOpenSettings = { showSettings = true },
-                            onRequestVaultOpen = {
-                                if (lockMode == LockMode.NONE) {
-                                    viewModel.showVaultOnly.value = true
-                                } else {
-                                    unlockForVault = true
+                        Scaffold(
+                            bottomBar = {
+                                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                                    MainTab.entries.forEach { tab ->
+                                        NavigationBarItem(
+                                            selected = activeTab == tab,
+                                            onClick = {
+                                                if (tab == MainTab.VAULT) {
+                                                    if (lockMode == LockMode.NONE) {
+                                                        viewModel.showVaultOnly.value = true
+                                                        activeTab = tab
+                                                    } else {
+                                                        unlockForVault = true
+                                                    }
+                                                } else {
+                                                    if (tab == MainTab.HOME) viewModel.showVaultOnly.value = false
+                                                    activeTab = tab
+                                                }
+                                            },
+                                            icon = { Icon(painter = painterResource(tab.icon), contentDescription = tab.label) },
+                                            label = { Text(tab.label) }
+                                        )
+                                    }
                                 }
                             }
-                        )
+                        ) { pad ->
+                            Box(modifier = Modifier.fillMaxSize().padding(pad)) {
+                                when (activeTab) {
+                                    MainTab.HOME, MainTab.VAULT -> HomeScreen(
+                                        viewModel = viewModel,
+                                        onOpenVideo = { list, idx -> activeVideoList = list; activeVideoIndex = idx },
+                                        onOpenImage = { activeImage = it },
+                                        onOpenPdf = { activePdf = it },
+                                        onOpenWeb = { activeWeb = it },
+                                        onOpenSettings = { activeTab = MainTab.SETTINGS },
+                                        onRequestVaultOpen = {
+                                            if (lockMode == LockMode.NONE) {
+                                                viewModel.showVaultOnly.value = true
+                                                activeTab = MainTab.VAULT
+                                            } else {
+                                                unlockForVault = true
+                                            }
+                                        }
+                                    )
+                                    MainTab.TOOLS -> ToolsHubScreen(onSelectTool = { activeTool = it })
+                                    MainTab.SETTINGS -> SettingsScreen(
+                                        viewModel = viewModel,
+                                        onClose = { activeTab = MainTab.HOME },
+                                        onSetupLock = { mode -> setupLockMode = mode },
+                                        onExportClick = { exportLauncher.launch("mediabook_backup.json") },
+                                        onImportClick = { importLauncher.launch(arrayOf("application/json")) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
