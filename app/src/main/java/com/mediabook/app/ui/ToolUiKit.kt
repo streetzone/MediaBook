@@ -200,3 +200,12 @@ fun sharePlainText(context: Context, text: String, chooserTitle: String = "Share
         context.startActivity(Intent.createChooser(intent, chooserTitle))
     }
 }
+
+fun openExternally(context: Context, url: String) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        context.startActivity(Intent.createChooser(intent, "Open link with"))
+    }.onFailure {
+        Toast.makeText(context, "Could not open link externally", Toast.LENGTH_SHORT).show()
+    }
+}

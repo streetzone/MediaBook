@@ -177,6 +177,13 @@ fun HomeScreen(
                         Icon(painter = painterResource(R.drawable.ic_vault), contentDescription = "Vault", tint = MaterialTheme.colorScheme.onSurface)
                     }
                     IconButton(onClick = {
+                        val urls = items.filter { selectedIds.contains(it.id) }.joinToString("\n") { "${it.title}: ${it.url}" }
+                        sharePlainText(context, urls, "Share Selected Links")
+                        selectedIds.clear()
+                    }) {
+                        Icon(painter = painterResource(R.drawable.ic_share), contentDescription = "Share Selected", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = {
                         viewModel.deleteBulk(selectedIds.toList())
                         selectedIds.clear()
                     }) {
@@ -593,18 +600,29 @@ private fun MediaGridCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                    IconButton(onClick = onRefresh, modifier = Modifier.size(26.dp)) {
-                        Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = "Refresh", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                val cardCtx = LocalContext.current
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Row {
+                        IconButton(onClick = { copyText(cardCtx, item.url, "Link copied") }, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(R.drawable.ic_copy), contentDescription = "Copy", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        }
+                        IconButton(onClick = { sharePlainText(cardCtx, item.url, "Share Link") }, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(R.drawable.ic_share), contentDescription = "Share", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        }
+                        IconButton(onClick = { openExternally(cardCtx, item.url) }, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(R.drawable.ic_open_external), contentDescription = "Open Externally", tint = AccentBlue, modifier = Modifier.size(14.dp))
+                        }
                     }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) {
-                        Icon(painter = painterResource(R.drawable.ic_edit), contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                    }
-                    IconButton(onClick = onTogglePin, modifier = Modifier.size(26.dp)) {
-                        Icon(painter = painterResource(R.drawable.ic_pin), contentDescription = "Pin", tint = if (item.isPinned) AccentBlue else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(26.dp)) {
-                        Icon(painter = painterResource(R.drawable.ic_delete), contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    Row {
+                        IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(R.drawable.ic_edit), contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        }
+                        IconButton(onClick = onTogglePin, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(R.drawable.ic_pin), contentDescription = "Pin", tint = if (item.isPinned) AccentBlue else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(R.drawable.ic_delete), contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
@@ -688,6 +706,13 @@ private fun EditLinkDialog(item: MediaLinkEntity, onDismiss: () -> Unit, onSave:
         title = { Text("Edit Link") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val dlgCtx = LocalContext.current
+                OutlinedTextField(value = item.url, onValueChange = {}, readOnly = true, singleLine = true, label = { Text("Saved Link") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { copyText(dlgCtx, item.url, "Link copied") }, modifier = Modifier.weight(1f)) { Text("Copy URL") }
+                    TextButton(onClick = { sharePlainText(dlgCtx, item.url, "Share Link") }, modifier = Modifier.weight(1f)) { Text("Share") }
+                    TextButton(onClick = { openExternally(dlgCtx, item.url) }, modifier = Modifier.weight(1f)) { Text("Open App") }
+                }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note / Tag") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {

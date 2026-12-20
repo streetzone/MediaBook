@@ -316,7 +316,15 @@ fun VideoPlayerScreen(
                             Text(currentItem?.formatBadge.orEmpty() + if (sleepTimerMin > 0) " • Sleep ${sleepTimerMin}m" else "", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
                         }
                         Box {
-                            IconButton(onClick = { showSleepMenu = true }) {
+                            currentItem?.url?.let { vUrl ->
+                            IconButton(onClick = { sharePlainText(context, vUrl, "Share Video Link") }) {
+                                Icon(painter = painterResource(R.drawable.ic_share), contentDescription = "Share", tint = Color.White)
+                            }
+                            IconButton(onClick = { openExternally(context, vUrl) }) {
+                                Icon(painter = painterResource(R.drawable.ic_open_external), contentDescription = "Open Externally", tint = Color.White)
+                            }
+                        }
+                        IconButton(onClick = { showSleepMenu = true }) {
                                 Icon(painter = painterResource(R.drawable.ic_sleep), contentDescription = "Sleep Timer", tint = if (sleepTimerMin > 0) AccentBlue else Color.White)
                             }
                             DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {

@@ -7,7 +7,7 @@ plugins {
 }
 
 val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 5
-val appVersionName = "4.1.$runNumber"
+val appVersionName = "4.2.$runNumber"
 
 android {
     namespace = "com.mediabook.app"
