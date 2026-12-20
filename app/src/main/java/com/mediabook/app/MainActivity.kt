@@ -27,7 +27,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.fragment.app.FragmentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.dp
+import com.mediabook.app.data.AppUpdateInfo
+import com.mediabook.app.data.InAppUpdater
 import com.mediabook.app.data.LockMode
+import kotlinx.coroutines.launch
 import com.mediabook.app.data.MediaLinkEntity
 import com.mediabook.app.ui.*
 import com.mediabook.app.ui.theme.MediaBookTheme
@@ -83,6 +96,14 @@ class MainActivity : FragmentActivity() {
             var activeImage by remember { mutableStateOf<MediaLinkEntity?>(null) }
             var activePdf by remember { mutableStateOf<MediaLinkEntity?>(null) }
             var activeWeb by remember { mutableStateOf<MediaLinkEntity?>(null) }
+            var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+            var isDownloadingUpdate by remember { mutableStateOf(false) }
+            var downloadProgress by remember { mutableIntStateOf(0) }
+            val updateScope = rememberCoroutineScope()
+
+            LaunchedEffect(Unit) {
+                availableUpdate = InAppUpdater.checkForUpdate()
+            }
 
             val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
                 uri?.let { viewModel.exportBackup(it) }
@@ -222,12 +243,70 @@ class MainActivity : FragmentActivity() {
                                         onClose = { activeTab = MainTab.HOME },
                                         onSetupLock = { mode -> setupLockMode = mode },
                                         onExportClick = { exportLauncher.launch("mediabook_backup.json") },
-                                        onImportClick = { importLauncher.launch(arrayOf("application/json")) }
+                                        onImportClick = { importLauncher.launch(arrayOf("application/json")) },
+                                        onCheckUpdate = {
+                                            updateScope.launch {
+                                                viewModel.toastMessage.value = "Checking GitHub Releases..."
+                                                val info = InAppUpdater.checkForUpdate()
+                                                if (info != null) {
+                                                    availableUpdate = info
+                                                } else {
+                                                    viewModel.toastMessage.value = "You're on the latest version!"
+                                                }
+                                            }
+                                        }
                                     )
                                 }
                             }
                         }
                     }
+                }
+
+                availableUpdate?.let { info ->
+                    AlertDialog(
+                        onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
+                        title = { Text("Update Available: ${info.tagName}") },
+                        text = {
+                            Column {
+                                Text(info.notes.take(260))
+                                if (isDownloadingUpdate) {
+                                    Spacer(Modifier.height(12.dp))
+                                    LinearProgressIndicator(
+                                        progress = { downloadProgress / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("Downloading... $downloadProgress%")
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                enabled = !isDownloadingUpdate,
+                                onClick = {
+                                    isDownloadingUpdate = true
+                                    downloadProgress = 0
+                                    updateScope.launch {
+                                        val file = InAppUpdater.downloadApk(this@MainActivity, info.apkUrl) { pct ->
+                                            downloadProgress = pct
+                                        }
+                                        isDownloadingUpdate = false
+                                        if (file != null) {
+                                            availableUpdate = null
+                                            InAppUpdater.installApk(this@MainActivity, file)
+                                        } else {
+                                            viewModel.toastMessage.value = "Update download failed"
+                                        }
+                                    }
+                                }
+                            ) { Text(if (isDownloadingUpdate) "Downloading..." else "Download & Install") }
+                        },
+                        dismissButton = {
+                            if (!isDownloadingUpdate) {
+                                TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                            }
+                        }
+                    )
                 }
             }
         }

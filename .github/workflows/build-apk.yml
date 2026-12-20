@@ -1,9 +1,12 @@
-name: Build Media Book v4 APK
+name: Build & Publish Media Book APK
 
 on:
   push:
     branches: [ "main", "master" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,11 +26,41 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Decode Fixed Signing Keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/mediabook.jks"
+            echo "KEYSTORE_PATH=${{ runner.temp }}/mediabook.jks" >> "$GITHUB_ENV"
+            echo "Fixed keystore enabled!"
+          else
+            echo "No fixed keystore secret found; using debug keystore."
+          fi
+
+      - name: Build APK
+        env:
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload Debug APK
+      - name: Prepare Release APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk MediaBook-latest.apk
+
+      - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MediaBook-v4-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MediaBook-v4.1.${{ github.run_number }}-apk
+          path: MediaBook-latest.apk
+
+      - name: Publish GitHub Release (Triggers In-App Auto-Update)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v4.1.${{ github.run_number }}
+          name: Media Book v4.1.${{ github.run_number }}
+          body: |
+            Automated build from commit ${{ github.sha }}.
+            Open Media Book -> Settings -> Check for Updates (or tap Update dialog on launch).
+          files: MediaBook-latest.apk
+          make_latest: true

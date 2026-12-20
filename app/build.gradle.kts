@@ -1,8 +1,13 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
 }
+
+val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 5
+val appVersionName = "4.1.$runNumber"
 
 android {
     namespace = "com.mediabook.app"
@@ -12,17 +17,40 @@ android {
         applicationId = "com.mediabook.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "4.0.0"
+        versionCode = runNumber
+        versionName = appVersionName
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    val ksPath = System.getenv("KEYSTORE_PATH")
+    val ksFile = if (!ksPath.isNullOrBlank()) File(ksPath) else null
+    signingConfigs {
+        if (ksFile != null && ksFile.exists()) {
+            create("fixedRelease") {
+                storeFile = ksFile
+                storePassword = System.getenv("STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            val fixed = signingConfigs.findByName("fixedRelease")
+            if (fixed != null) {
+                signingConfig = fixed
+            }
+        }
         release {
             isMinifyEnabled = false
+            val fixed = signingConfigs.findByName("fixedRelease")
+            if (fixed != null) {
+                signingConfig = fixed
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -41,6 +69,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {
@@ -90,17 +119,15 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
-    // ZXing Core (100% free offline QR Code generation)
+    // ZXing Core (Free Offline QR Code Generation)
     implementation("com.google.zxing:core:3.5.3")
 
     // Coil (Images + Video Frame Thumbnails)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
 
-    // Jsoup (OpenGraph auto title/thumbnail scraping)
+    // Jsoup & OkHttp
     implementation("org.jsoup:jsoup:1.18.1")
-
-    // OkHttp (Content-Type HEAD check, dead link scanner & PDF download)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Coroutines & Gson

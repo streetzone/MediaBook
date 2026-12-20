@@ -52,7 +52,8 @@ fun SettingsScreen(
     onClose: () -> Unit,
     onSetupLock: (LockMode) -> Unit,
     onExportClick: () -> Unit,
-    onImportClick: () -> Unit
+    onImportClick: () -> Unit,
+    onCheckUpdate: () -> Unit
 ) {
     val context = LocalContext.current
     val themeMode by viewModel.themeMode.collectAsState()
@@ -226,6 +227,12 @@ fun SettingsScreen(
             SectionCard(title = "Library & Backup") {
                 ActionRow(
                     icon = R.drawable.ic_backup,
+                    title = "Check for App Updates",
+                    subtitle = "Download & install latest GitHub Release",
+                    onClick = onCheckUpdate
+                )
+                ActionRow(
+                    icon = R.drawable.ic_backup,
                     title = "Export JSON Backup",
                     subtitle = "Save all links & notes locally (100% free)",
                     onClick = onExportClick
@@ -281,7 +288,7 @@ fun SettingsScreen(
                         fontSize = 16.sp
                     )
                     Text(
-                        text = "Version 2.0.0 • 100% Free & Offline",
+                        text = "Version ${com.mediabook.app.BuildConfig.VERSION_NAME} • In-App Updater",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
