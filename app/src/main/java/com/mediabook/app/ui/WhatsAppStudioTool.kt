@@ -102,14 +102,14 @@ fun WhatsAppStudioTool(viewModel: MediaViewModel, onClose: () -> Unit) {
 
     ToolScaffold(
         title = "WhatsApp Studio",
-        subtitle = "Direct Link • Templates • Text Styler • QR",
+        subtitle = "Direct Link • Templates • Text Styler • Pyramid",
         onClose = onClose
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
         ) {
-            listOf("Direct Link", "Templates", "Text Styler", "Repeater").forEachIndexed { idx, lbl ->
+            listOf("Direct Link", "Templates", "Text Styler", "Repeater", "Pyramid").forEachIndexed { idx, lbl ->
                 FilterChip(
                     selected = tab == idx,
                     onClick = { tab = idx },
@@ -334,6 +334,133 @@ fun WhatsAppStudioTool(viewModel: MediaViewModel, onClose: () -> Unit) {
                         colors = ButtonDefaults.buttonColors(containerColor = WaGreen),
                         modifier = Modifier.weight(1f)
                     ) { Text("Share") }
+                }
+            }
+
+            4 -> {
+                var baseText by remember { mutableStateOf("I love you so much") }
+                var endingLine by remember { mutableStateOf("") }
+                var mode by remember { mutableIntStateOf(0) } // 0 = Letter, 1 = Word, 2 = Diamond
+                var skipSpaces by remember { mutableStateOf(true) }
+                var reverse by remember { mutableStateOf(false) }
+
+                val pyramidText = remember(baseText, endingLine, mode, skipSpaces, reverse) {
+                    val clean = baseText.trim()
+                    if (clean.isEmpty()) ""
+                    else {
+                        val lines = mutableListOf<String>()
+                        when (mode) {
+                            1 -> {
+                                val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                                for (i in 1..words.size) {
+                                    lines.add(words.take(i).joinToString(" "))
+                                }
+                            }
+                            2 -> {
+                                val up = mutableListOf<String>()
+                                for (i in 1..clean.length) {
+                                    if (skipSpaces && clean[i - 1].isWhitespace()) continue
+                                    up.add(clean.substring(0, i))
+                                }
+                                lines.addAll(up)
+                                if (up.size > 1) {
+                                    lines.addAll(up.dropLast(1).reversed())
+                                }
+                            }
+                            else -> {
+                                for (i in 1..clean.length) {
+                                    if (skipSpaces && clean[i - 1].isWhitespace()) continue
+                                    lines.add(clean.substring(0, i))
+                                }
+                            }
+                        }
+                        val ordered = if (reverse) lines.reversed() else lines
+                        val body = ordered.joinToString("\n")
+                        val end = endingLine.trim()
+                        if (end.isNotEmpty()) "$body\n$end" else body
+                    }
+                }
+
+                val lineCount = if (pyramidText.isBlank()) 0 else pyramidText.lines().size
+
+                ToolSectionCard(title = "PYRAMID / TYPING TEXT GENERATOR") {
+                    OutlinedTextField(
+                        value = baseText,
+                        onValueChange = { baseText = it.take(60) },
+                        label = { Text("Main Text (e.g. Name + Message)") },
+                        placeholder = { Text("I love you so much") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = endingLine,
+                        onValueChange = { endingLine = it.take(100) },
+                        label = { Text("Bottom Line (Optional)") },
+                        placeholder = { Text("Always yours!") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf("Letter", "Word", "Diamond").forEachIndexed { idx, lbl ->
+                            FilterChip(
+                                selected = mode == idx,
+                                onClick = { mode = idx },
+                                label = { Text(lbl) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = WaGreen,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (mode != 1) {
+                            FilterChip(
+                                selected = skipSpaces,
+                                onClick = { skipSpaces = !skipSpaces },
+                                label = { Text("Skip Spaces") }
+                            )
+                        }
+                        FilterChip(
+                            selected = reverse,
+                            onClick = { reverse = !reverse },
+                            label = { Text("Reverse") }
+                        )
+                    }
+                }
+
+                if (pyramidText.isNotBlank()) {
+                    ToolSectionCard(title = "LIVE PREVIEW ($lineCount LINES)") {
+                        Text(
+                            text = pyramidText,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { copyText(context, pyramidText, "Pyramid text copied") },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Copy") }
+                        Button(
+                            onClick = { sharePlainText(context, pyramidText, "Share to WhatsApp") },
+                            colors = ButtonDefaults.buttonColors(containerColor = WaGreen),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Share") }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            message = pyramidText
+                            tab = 0
+                            Toast.makeText(context, "Loaded into Direct Link", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Use in Direct Link") }
                 }
             }
         }
